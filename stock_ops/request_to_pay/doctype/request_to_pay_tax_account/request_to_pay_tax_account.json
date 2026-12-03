@@ -8,7 +8,8 @@
  "field_order": [
   "company",
   "tax_type",
-  "account"
+  "account",
+  "expense_account"
  ],
  "fields": [
   {
@@ -18,7 +19,7 @@
    "options": "Company",
    "reqd": 1,
    "in_list_view": 1,
-   "columns": 3
+   "columns": 2
   },
   {
    "fieldname": "tax_type",
@@ -36,12 +37,21 @@
    "options": "Account",
    "reqd": 1,
    "in_list_view": 1,
-   "columns": 5
+   "columns": 3
+  },
+  {
+   "fieldname": "expense_account",
+   "fieldtype": "Link",
+   "label": "Akun Beban PPh Ditanggung Perusahaan",
+   "options": "Account",
+   "in_list_view": 1,
+   "columns": 3,
+   "description": "Dipakai bila PPh ditanggung perusahaan (vendor dibayar penuh), mis. 526104 - WHT Tax Expense - RMI."
   }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-06 00:00:00",
+ "modified": "2026-12-03 00:00:00",
  "modified_by": "Administrator",
  "module": "Request to Pay",
  "name": "Request to Pay Tax Account",

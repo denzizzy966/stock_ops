@@ -67,10 +67,23 @@ function make_purchase_invoices(frm) {
 				)}</div>`,
 			});
 		}
+		if ((data.missing_tax_expense_accounts || []).length) {
+			fields.push({
+				fieldtype: "HTML",
+				options: `<div class="alert alert-warning small">${__(
+					"Akun Beban PPh Ditanggung Perusahaan ({0}) untuk {1} belum diatur di Stock Ops Settings → Akun Pajak Dipotong.",
+					[data.missing_tax_expense_accounts.join(", "), data.company]
+				)}</div>`,
+			});
+		}
 		data.rows.forEach((r, i) => {
-			const tax = r.tax_withheld
-				? ` · ${__("Pajak")} ${r.tax_rate}%: <b>− ${fmt(r.tax_amount)}</b>`
-				: "";
+			const borne = r.tax_withheld && r.tax_borne_by === "Perusahaan";
+			const tax = !r.tax_withheld
+				? ""
+				: borne
+				? ` · ${__("PPh")} ${r.tax_rate}% ${fmt(r.tax_amount)} <b>${__("ditanggung perusahaan")}</b>`
+				: ` · ${__("Pajak")} ${r.tax_rate}%: <b>− ${fmt(r.tax_amount)}</b>`;
+			const jasa = r.service_type ? `<br>${__("Jenis jasa")}: ${frappe.utils.escape_html(r.service_type)}` : "";
 			const src = { row: __("dari pengajuan"), history: __("pilihan sebelumnya"), name: __("nama sama") }[
 				r.supplier_source
 			];
@@ -82,7 +95,7 @@ function make_purchase_invoices(frm) {
 						r.vendor_name || ""
 					)}</b> · ${__("No.")} ${frappe.utils.escape_html(r.invoice_no || "—")}<br>${__("Nominal")} ${fmt(
 						r.amount
-					)}${tax} · ${__("Dibayar")} <b>${fmt(r.net_amount)}</b></div>`,
+					)}${tax} · ${__("Dibayar")} <b>${fmt(r.net_amount)}</b>${jasa}</div>`,
 				},
 				{
 					fieldtype: "Link",
@@ -180,20 +193,30 @@ frappe.ui.form.on("Request to Pay Invoice", {
 	amount: recalc,
 	tax_withheld: recalc,
 	tax_rate: recalc,
+	tax_borne_by: recalc,
 });
 
 // Pratinjau total di Desk (nilai final dihitung ulang server saat simpan).
+// PPh ditanggung perusahaan tidak mengurangi Total Dibayar.
+function rowTax(r) {
+	const tax = r.tax_withheld ? flt((flt(r.amount) * flt(r.tax_rate)) / 100, 2) : 0;
+	const borne = r.tax_withheld && r.tax_borne_by === "Perusahaan";
+	return { tax, deducted: borne ? 0 : tax, borne: borne ? tax : 0 };
+}
 function recalc(frm, cdt, cdn) {
 	const row = locals[cdt][cdn];
-	const tax = row.tax_withheld ? flt((flt(row.amount) * flt(row.tax_rate)) / 100, 2) : 0;
-	frappe.model.set_value(cdt, cdn, "tax_amount", tax);
-	frappe.model.set_value(cdt, cdn, "net_amount", flt(flt(row.amount) - tax, 2));
-	let amount = 0, total_tax = 0;
+	const t = rowTax(row);
+	frappe.model.set_value(cdt, cdn, "tax_amount", t.tax);
+	frappe.model.set_value(cdt, cdn, "net_amount", flt(flt(row.amount) - t.deducted, 2));
+	let amount = 0, total_tax = 0, borne = 0;
 	(frm.doc.invoices || []).forEach((r) => {
+		const x = rowTax(r);
 		amount += flt(r.amount);
-		total_tax += r.tax_withheld ? flt((flt(r.amount) * flt(r.tax_rate)) / 100, 2) : 0;
+		total_tax += x.deducted;
+		borne += x.borne;
 	});
 	frm.set_value("total_amount", amount);
 	frm.set_value("total_tax", total_tax);
+	frm.set_value("total_tax_borne", borne);
 	frm.set_value("total_payment", amount - total_tax);
 }

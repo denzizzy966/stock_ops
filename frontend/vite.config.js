@@ -1,6 +1,42 @@
 import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { VitePWA } from 'vite-plugin-pwa'
+import { copyFileSync, createReadStream, existsSync, mkdirSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+
+// Mesin OCR (tesseract.js) disajikan dari aplikasi sendiri di <base>/ocr/ — tanpa CDN, sehingga
+// foto KTP/NPWP tidak pernah memicu unduhan dari pihak luar. Lihat src/lib/ocr.js.
+const OCR_FILES = {
+  'worker.min.js': 'node_modules/tesseract.js/dist/worker.min.js',
+  'tesseract-core-simd-lstm.wasm.js': 'node_modules/tesseract.js-core/tesseract-core-simd-lstm.wasm.js',
+  'tesseract-core-lstm.wasm.js': 'node_modules/tesseract.js-core/tesseract-core-lstm.wasm.js',
+  'eng.traineddata.gz': 'node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz'
+}
+function ocrAssets() {
+  let outDir = 'dist'
+  let root = process.cwd()
+  return {
+    name: 'stock-ops-ocr-assets',
+    configResolved(cfg) {
+      root = cfg.root
+      outDir = resolve(cfg.root, cfg.build.outDir)
+    },
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const m = /\/ocr\/([^/?]+)/.exec(req.url || '')
+        const src = m && OCR_FILES[m[1]] && join(root, OCR_FILES[m[1]])
+        if (!src || !existsSync(src)) return next()
+        res.setHeader('Content-Type', m[1].endsWith('.js') ? 'text/javascript' : 'application/octet-stream')
+        createReadStream(src).pipe(res)
+      })
+    },
+    writeBundle() {
+      const dir = join(outDir, 'ocr')
+      mkdirSync(dir, { recursive: true })
+      for (const [name, src] of Object.entries(OCR_FILES)) copyFileSync(join(root, src), join(dir, name))
+    }
+  }
+}
 
 // vite-plugin-pwa (workbox-build) butuh Node 20+. Di Node <20 dimatikan otomatis.
 const nodeMajor = Number(process.versions.node.split('.')[0])
@@ -44,6 +80,7 @@ export default defineConfig(({ mode }) => {
     build: isFrappeBuild ? { outDir: frappeOut, emptyOutDir: true, target: 'es2018' } : {},
     plugins: [
       vue(),
+      ocrAssets(),
       VitePWA({
         disable: pwaDisabled,
         registerType: 'autoUpdate',
@@ -57,7 +94,8 @@ export default defineConfig(({ mode }) => {
           orientation: 'portrait',
           icons: [{ src: 'icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }]
         },
-        workbox: { navigateFallback: 'index.html' }
+        // Berkas OCR besar (± 4 MB) tidak di-precache; dimuat saat fitur Pindai dipakai.
+        workbox: { navigateFallback: 'index.html', globIgnores: ['ocr/**'] }
       })
     ],
     server: { port: 5173, proxy },

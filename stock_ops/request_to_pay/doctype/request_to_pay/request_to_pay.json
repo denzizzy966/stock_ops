@@ -25,6 +25,7 @@
   "payment_section",
   "payment_purpose",
   "purpose_requires_detail",
+  "purpose_requires_tax",
   "purpose_detail",
   "col_pay",
   "urgency",
@@ -36,6 +37,7 @@
   "total_amount",
   "col_tot",
   "total_tax",
+  "total_tax_borne",
   "col_tot2",
   "total_payment",
   "approval_section",
@@ -141,6 +143,14 @@
    "fetch_from": "payment_purpose.is_other"
   },
   {
+   "fieldname": "purpose_requires_tax",
+   "fieldtype": "Check",
+   "label": "Tujuan Wajib Pajak",
+   "hidden": 1,
+   "read_only": 1,
+   "fetch_from": "payment_purpose.requires_tax"
+  },
+  {
    "fieldname": "purpose_detail",
    "fieldtype": "Small Text",
    "label": "Sebutkan Tujuannya",
@@ -207,6 +217,15 @@
    "label": "Total Potongan Pajak",
    "options": "currency",
    "read_only": 1
+  },
+  {
+   "fieldname": "total_tax_borne",
+   "fieldtype": "Currency",
+   "label": "PPh Ditanggung Perusahaan",
+   "options": "currency",
+   "read_only": 1,
+   "depends_on": "eval:doc.total_tax_borne",
+   "description": "Tidak mengurangi Total Dibayar; dicatat sebagai beban PPh perusahaan."
   },
   {
    "fieldname": "col_tot2",
@@ -298,7 +317,7 @@
    "group": "Akuntansi"
   }
  ],
- "modified": "2026-11-06 01:00:00",
+ "modified": "2026-12-03 00:00:00",
  "modified_by": "Administrator",
  "module": "Request to Pay",
  "name": "Request to Pay",

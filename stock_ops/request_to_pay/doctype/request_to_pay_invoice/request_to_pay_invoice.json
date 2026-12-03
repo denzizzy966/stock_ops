@@ -13,8 +13,11 @@
   "col_a",
   "amount",
   "tax_withheld",
+  "tax_borne_by",
+  "service_type",
   "tax_type",
   "tax_id",
+  "tax_id_file",
   "tax_rate",
   "tax_amount",
   "net_amount",
@@ -74,7 +77,25 @@
    "fieldtype": "Check",
    "label": "Potong Pajak (PPh / WHT)",
    "default": "0",
-   "description": "Centang bila pajak dipotong dari pembayaran (mis. PPh 23 2%, PPh 21 2,5%)."
+   "description": "Centang bila transaksi kena PPh / WHT. Ditanggung Vendor = dipotong dari pembayaran; Ditanggung Perusahaan = vendor dibayar penuh, PPh menjadi beban perusahaan."
+  },
+  {
+   "fieldname": "tax_borne_by",
+   "fieldtype": "Select",
+   "label": "Pajak Ditanggung",
+   "options": "Vendor\nPerusahaan",
+   "default": "Vendor",
+   "depends_on": "eval:doc.tax_withheld",
+   "mandatory_depends_on": "eval:doc.tax_withheld",
+   "allow_on_submit": 0,
+   "description": "Vendor: PPh dipotong (vendor terima nominal − PPh). Perusahaan: tidak dipotong, PPh dibebankan ke akun beban PPh."
+  },
+  {
+   "fieldname": "service_type",
+   "fieldtype": "Data",
+   "label": "Jenis Jasa",
+   "depends_on": "eval:doc.tax_withheld",
+   "description": "Mis. Jasa konsultan IT, Jasa kebersihan, Sewa kendaraan."
   },
   {
    "fieldname": "tax_type",
@@ -94,6 +115,12 @@
    "mandatory_depends_on": "eval:doc.tax_withheld"
   },
   {
+   "fieldname": "tax_id_file",
+   "fieldtype": "Attach",
+   "label": "Foto NPWP / KTP",
+   "depends_on": "eval:doc.tax_withheld"
+  },
+  {
    "fieldname": "tax_rate",
    "fieldtype": "Percent",
    "label": "Tarif Pajak (%)",
@@ -103,7 +130,7 @@
   {
    "fieldname": "tax_amount",
    "fieldtype": "Currency",
-   "label": "Nominal Pajak",
+   "label": "Nominal Pajak (PPh)",
    "options": "currency",
    "read_only": 1,
    "depends_on": "eval:doc.tax_withheld"
@@ -158,7 +185,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-06 01:00:00",
+ "modified": "2026-12-03 00:00:00",
  "modified_by": "Administrator",
  "module": "Request to Pay",
  "name": "Request to Pay Invoice",

@@ -34,12 +34,17 @@ export const RTP_ACTIONS = {
   Reopen: { key: 'reopen', cls: '' }
 }
 
-// Hitungan baris invoice — sama dengan server (pajak = potongan): net = nominal × (1 − tarif%)
+// Hitungan baris invoice — sama dengan server:
+//   PPh = nominal × tarif%. Ditanggung Vendor → dipotong (net = nominal − PPh).
+//   Ditanggung Perusahaan → tidak dipotong (net = nominal); PPh dicatat sebagai `borne` (beban perusahaan).
+export const isCompanyBorne = (inv) => !!inv.tax_withheld && inv.tax_borne_by === 'Perusahaan'
 export function invoiceCalc(inv) {
   const amount = Number(inv.amount) || 0
   const rate = inv.tax_withheld ? Number(inv.tax_rate) || 0 : 0
-  const tax = Math.round(amount * rate) / 100
-  return { amount, tax, net: Math.round((amount - tax) * 100) / 100 }
+  const pph = Math.round(amount * rate) / 100
+  const borne = isCompanyBorne(inv) ? pph : 0
+  const tax = pph - borne
+  return { amount, pph, tax, borne, net: Math.round((amount - tax) * 100) / 100 }
 }
 
 export const MAX_FILE_MB = 10

@@ -24,6 +24,7 @@ const loading = ref(true)
 const busy = ref(false)
 const d = computed(() => (data.value ? data.value.doc : {}))
 const money = (v) => fmtMoney(v, d.value.currency, locale.value)
+const coAbbr = computed(() => d.value.company_abbr || d.value.company || '')
 const st = computed(() => stateInfo(d.value.workflow_state))
 
 async function load() {
@@ -78,9 +79,10 @@ const actionCls = (a) => (RTP_ACTIONS[a] ? RTP_ACTIONS[a].cls : '')
 
 // ── Pratinjau file invoice (lewat endpoint ber-izin; APK tak bisa memakai URL /private langsung) ──
 const preview = ref(null) // { url, isImage, name }
-async function openFile(inv) {
+async function openFile(inv, field = 'invoice_file') {
+  const fileUrl = inv[field]
   try {
-    const blob = await getRtpFile(name.value, inv.invoice_file)
+    const blob = await getRtpFile(name.value, fileUrl)
     const isImage = (blob.type || '').startsWith('image/')
     const url = URL.createObjectURL(blob)
     if (!isImage) {
@@ -88,7 +90,7 @@ async function openFile(inv) {
       setTimeout(() => URL.revokeObjectURL(url), 60000)
       return
     }
-    preview.value = { url, isImage, name: inv.invoice_file.split('/').pop() }
+    preview.value = { url, isImage, name: fileUrl.split('/').pop() }
   } catch (e) {
     app.notify(e && e.message ? e.message : String(e), 'error')
   }
@@ -151,8 +153,17 @@ const history = computed(() =>
         <div class="kv mt8">
           <div><span>{{ t('rtp.amount') }}</span><b>{{ money(inv.amount) }}</b></div>
           <template v-if="inv.tax_withheld">
-            <div><span>{{ t('rtp.taxAmount') }} ({{ inv.tax_type ? inv.tax_type + ' · ' : '' }}{{ inv.tax_rate }}%)</span><b>− {{ money(inv.tax_amount) }}</b></div>
-            <div><span>Tax ID</span><b>{{ inv.tax_id }}</b></div>
+            <div v-if="inv.service_type"><span>{{ t('rtp.serviceType') }}</span><b>{{ inv.service_type }}</b></div>
+            <div v-if="inv.tax_borne_by === 'Perusahaan'">
+              <span>{{ t('rtp.pphBorne', { co: coAbbr }) }} ({{ inv.tax_type ? inv.tax_type + ' · ' : '' }}{{ inv.tax_rate }}%)</span><b>{{ money(inv.tax_amount) }}</b>
+            </div>
+            <div v-else><span>{{ t('rtp.taxAmount') }} ({{ inv.tax_type ? inv.tax_type + ' · ' : '' }}{{ inv.tax_rate }}%)</span><b>− {{ money(inv.tax_amount) }}</b></div>
+            <div>
+              <span>Tax ID</span>
+              <b>{{ inv.tax_id }}
+                <button v-if="inv.tax_id_file" class="btn sm" style="margin-left: 6px" :aria-label="t('rtp.taxIdPhoto')" @click="openFile(inv, 'tax_id_file')"><Icon name="eye" /></button>
+              </b>
+            </div>
           </template>
           <div><span>{{ t('rtp.net') }}</span><b>{{ money(inv.net_amount) }}</b></div>
         </div>
@@ -168,6 +179,7 @@ const history = computed(() =>
       <div class="card mt12 totals">
         <div class="row between"><span>{{ t('rtp.totalInvoice') }}</span><b>{{ money(d.total_amount) }}</b></div>
         <div class="row between"><span>{{ t('rtp.totalTax') }}</span><b>− {{ money(d.total_tax) }}</b></div>
+        <div v-if="Number(d.total_tax_borne)" class="row between muted"><span>{{ t('rtp.pphBorne', { co: coAbbr }) }}</span><b>{{ money(d.total_tax_borne) }}</b></div>
         <div class="row between grand"><span>{{ t('rtp.totalPayment') }}</span><b>{{ money(d.total_payment) }}</b></div>
       </div>
 

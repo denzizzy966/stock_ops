@@ -9,11 +9,17 @@
 # Pajak dipotong (PPh 23 / PPh 21 / PPh 4(2)) dicatat sebagai baris pajak "Deduct" bernilai tetap
 # (= nominal pajak di RTP) ke akun utang pajak dari Stock Ops Settings, sehingga
 # grand total PI == "Total Dibayar" baris RTP.
+# PPh DITANGGUNG PERUSAHAAN (vendor dibayar penuh): dua baris bernilai sama —
+#   "Add"    ke akun beban PPh (mis. 526104 - WHT Tax Expense)  → Dr beban PPh
+#   "Deduct" ke akun utang PPh                                  → Cr utang PPh (tetap disetor)
+# sehingga grand total PI == nominal invoice (== "Total Dibayar").
 import re
 
 import frappe
 from frappe import _
 from frappe.utils import flt, getdate, today
+
+from stock_ops.request_to_pay.doctype.request_to_pay.request_to_pay import is_company_borne
 
 DT = "Request to Pay"
 PI = "Purchase Invoice"
@@ -73,10 +79,33 @@ def _pi_item():
 	return item
 
 
-def tax_account(company, tax_type):
+def _tax_row(company, tax_type):
 	for row in _settings().get("rtp_tax_accounts") or []:
 		if row.company == company and row.tax_type == tax_type:
-			return row.account
+			return row
+	return None
+
+
+def tax_account(company, tax_type):
+	"""Akun utang PPh (dipotong / disetor)."""
+	row = _tax_row(company, tax_type)
+	return row.account if row else None
+
+
+def tax_expense_account(company, tax_type):
+	"""Akun beban PPh bila pajak ditanggung perusahaan."""
+	row = _tax_row(company, tax_type)
+	return row.get("expense_account") if row else None
+
+
+def _missing_tax_setup(company, tax_type, borne):
+	"""Kalimat akun yang belum diatur untuk baris ini, atau None."""
+	if not tax_account(company, tax_type):
+		return _("Akun {0} untuk {1} belum diatur di Stock Ops Settings → Akun Pajak Dipotong.").format(tax_type, company)
+	if borne and not tax_expense_account(company, tax_type):
+		return _(
+			"Akun Beban PPh Ditanggung Perusahaan untuk {0} / {1} belum diatur di Stock Ops Settings → Akun Pajak Dipotong."
+		).format(tax_type, company)
 	return None
 
 
@@ -187,6 +216,8 @@ def get_billing_dialog(name):
 				"tax_id": row.tax_id,
 				"amount": row.amount,
 				"tax_withheld": row.tax_withheld,
+				"tax_borne_by": (row.tax_borne_by or "Vendor") if row.tax_withheld else None,
+				"service_type": row.service_type,
 				"tax_rate": row.tax_rate,
 				"tax_amount": row.tax_amount,
 				"net_amount": row.net_amount,
@@ -200,6 +231,13 @@ def get_billing_dialog(name):
 	missing_tax = sorted(
 		{r["tax_type"] for r in rows if r["tax_withheld"] and not tax_account(doc.company, r["tax_type"])}
 	)
+	missing_expense = sorted(
+		{
+			r["tax_type"]
+			for r in rows
+			if r["tax_withheld"] and r["tax_borne_by"] == "Perusahaan" and not tax_expense_account(doc.company, r["tax_type"])
+		}
+	)
 	return {
 		"company": doc.company,
 		"currency": doc.currency,
@@ -207,6 +245,7 @@ def get_billing_dialog(name):
 		"can_create_supplier": bool(frappe.has_permission("Supplier", "create")),
 		"rows": rows,
 		"missing_tax_accounts": missing_tax,
+		"missing_tax_expense_accounts": missing_expense,
 	}
 
 
@@ -236,7 +275,8 @@ def _new_supplier(row, tax_type):
 
 def _build_pi(doc, row, supplier, expense_account, tax_type, item):
 	purpose = doc.purpose_detail if doc.purpose_requires_detail and doc.purpose_detail else doc.payment_purpose
-	desc = " — ".join(x for x in ((row.vendor_name or "").strip(), (purpose or "").strip(), (row.notes or "").strip()) if x)
+	parts = (row.vendor_name, purpose, row.service_type if row.tax_withheld else None, row.notes)
+	desc = " — ".join(x for x in ((p or "").strip() for p in parts) if x)
 	desc = f"{desc} ({doc.name})"
 	due = doc.payment_date if doc.payment_date and getdate(doc.payment_date) >= getdate(today()) else today()
 	pi = frappe.new_doc(PI)
@@ -266,24 +306,32 @@ def _build_pi(doc, row, supplier, expense_account, tax_type, item):
 		},
 	)
 	if row.tax_withheld and flt(row.tax_amount):
-		acc = tax_account(doc.company, tax_type)
-		if not acc:
-			frappe.throw(
-				_("Akun {0} untuk {1} belum diatur di Stock Ops Settings → Akun Pajak Dipotong.").format(tax_type, doc.company)
+		borne = is_company_borne(row)
+		missing = _missing_tax_setup(doc.company, tax_type, borne)
+		if missing:
+			frappe.throw(missing)
+		label = f"{tax_type} {flt(row.tax_rate):g}% — {row.vendor_name}" + (f" ({row.tax_id})" if row.tax_id else "")
+
+		def tax_line(add_deduct, account, desc):
+			pi.append(
+				"taxes",
+				{
+					"category": "Total",
+					"add_deduct_tax": add_deduct,
+					"charge_type": "Actual",
+					"account_head": account,
+					"tax_amount": flt(row.tax_amount),
+					"cost_center": doc.business_unit or None,
+					"description": desc,
+				},
 			)
-		pi.append(
-			"taxes",
-			{
-				"category": "Total",
-				"add_deduct_tax": "Deduct",
-				"charge_type": "Actual",
-				"account_head": acc,
-				"tax_amount": flt(row.tax_amount),
-				"cost_center": doc.business_unit or None,
-				"description": f"{tax_type} {flt(row.tax_rate):g}% — {row.vendor_name}"
-				+ (f" ({row.tax_id})" if row.tax_id else ""),
-			},
-		)
+
+		if borne:
+			# Dr beban PPh / Cr utang PPh — saling meniadakan di grand total; vendor menerima nominal penuh.
+			tax_line("Add", tax_expense_account(doc.company, tax_type), _("{0} (ditanggung perusahaan)").format(label))
+			tax_line("Deduct", tax_account(doc.company, tax_type), _("{0} (ditanggung perusahaan)").format(label))
+		else:
+			tax_line("Deduct", tax_account(doc.company, tax_type), label)
 	pi.set_missing_values()
 	pi.insert()
 	return pi
@@ -332,10 +380,9 @@ def make_purchase_invoices(name, rows):
 		if row.tax_withheld:
 			if tax_type not in ("PPh 23", "PPh 21", "PPh 4(2)"):
 				frappe.throw(_("Baris {0}: pilih jenis pajak.").format(row.idx))
-			if flt(row.tax_amount) and not tax_account(doc.company, tax_type):
-				frappe.throw(
-					_("Akun {0} untuk {1} belum diatur di Stock Ops Settings → Akun Pajak Dipotong.").format(tax_type, doc.company)
-				)
+			missing = flt(row.tax_amount) and _missing_tax_setup(doc.company, tax_type, is_company_borne(row))
+			if missing:
+				frappe.throw(_("Baris {0}: {1}").format(row.idx, missing))
 		supplier = (sel.get("supplier") or "").strip()
 		new_supplier = not supplier and sel.get("new_supplier")
 		if new_supplier and not frappe.has_permission("Supplier", "create"):

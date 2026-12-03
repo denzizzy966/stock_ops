@@ -53,11 +53,16 @@ INVOICE_FIELDS = (
 	"invoice_file",
 	"amount",
 	"tax_withheld",
+	"tax_borne_by",
+	"service_type",
 	"tax_type",
 	"tax_id",
+	"tax_id_file",
 	"tax_rate",
 	"notes",
 )
+# Field lampiran baris invoice: diunggah terpisah ke dokumen ini, lalu URL-nya dikirim di save_rtp.
+FILE_FIELDS = ("invoice_file", "tax_id_file")
 HEADER_FIELDS = (
 	"company",
 	"employee",
@@ -214,7 +219,7 @@ def get_rtp_setup(company=None):
 		if company
 		else [],
 		"purposes": frappe.get_all(
-			"Request to Pay Purpose", filters={"disabled": 0}, fields=["name", "is_other"], order_by="creation asc"
+			"Request to Pay Purpose", filters={"disabled": 0}, fields=["name", "is_other", "requires_tax"], order_by="creation asc"
 		),
 		"suppliers": frappe.get_all(
 			"Supplier", filters={"disabled": 0}, fields=["name", "supplier_name", "tax_id"], order_by="supplier_name", limit=2000
@@ -293,6 +298,7 @@ def get_rtp(name):
 		# Comment disimpan ter-escape/HTML ("&amp;", "<p>") → kirim teks polos; PWA menampilkannya sebagai teks.
 		h["content"] = html.unescape(frappe.utils.strip_html(h.content or "")).strip()
 	data = doc.as_dict(no_default_fields=False)
+	data["company_abbr"] = frappe.get_cached_value("Company", doc.company, "abbr")
 	data["invoices"] = [
 		{k: row.get(k) for k in (*INVOICE_FIELDS, "name", "idx", "tax_amount", "net_amount", "purchase_invoice")}
 		for row in doc.invoices
@@ -358,8 +364,9 @@ def save_rtp(data, submit=0):
 			vals = {k: inv.get(k) for k in INVOICE_FIELDS if k in inv}
 			vals["tax_withheld"] = cint(vals.get("tax_withheld"))
 			# File yang sudah tersimpan di baris ini tidak perlu dicek ulang (hanya file baru / yang diganti).
-			if vals.get("invoice_file") and not (row and row.invoice_file == vals["invoice_file"]):
-				_check_file(vals["invoice_file"], doc)
+			for f in FILE_FIELDS:
+				if vals.get(f) and not (row and row.get(f) == vals[f]):
+					_check_file(vals[f], doc)
 			if row:
 				row.update(vals)
 				rows.append(row)
@@ -378,7 +385,7 @@ def save_rtp(data, submit=0):
 
 
 def _check_file(url, doc):
-	"""File invoice harus lampiran dokumen ini (atau unggahan user ini yang belum terlampir).
+	"""File invoice / foto NPWP-KTP harus lampiran dokumen ini (atau unggahan user ini yang belum terlampir).
 
 	Frappe tidak menyimpan isi file kembar: unggahan ulang file yang isinya sama (mis. gambar yang sama
 	dipakai di pengajuan lain) membuat catatan File baru tetapi MEMAKAI file_url lama. Jadi satu URL bisa
@@ -417,9 +424,9 @@ def apply_rtp_action(name, action, note=None, payment_reference=None):
 
 @frappe.whitelist()
 def get_rtp_file(name, file_url):
-	"""Isi file invoice (untuk pratinjau di aplikasi; APK tak bisa memakai URL /private langsung)."""
+	"""Isi file invoice / foto NPWP-KTP (untuk pratinjau di aplikasi; APK tak bisa memakai URL /private langsung)."""
 	doc = _load(name)
-	if file_url not in {r.invoice_file for r in doc.invoices}:
+	if file_url not in {r.get(f) for r in doc.invoices for f in FILE_FIELDS if r.get(f)}:
 		frappe.throw(_("File tidak terkait pengajuan ini."), frappe.PermissionError)
 	f = frappe.get_doc("File", {"file_url": file_url})
 	frappe.local.response.filename = f.file_name

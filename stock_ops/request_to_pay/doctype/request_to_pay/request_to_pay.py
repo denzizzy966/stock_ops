@@ -17,6 +17,13 @@ from frappe.utils import flt, getdate, today
 
 # State yang mengirim notifikasi / penugasan — dipakai stock_ops.request_to_pay.notify.
 EDITABLE_STATES = ("Draft", "Rejected", "", None)
+# Siapa yang menanggung PPh / WHT baris invoice.
+TAX_BORNE = ("Vendor", "Perusahaan")
+
+
+def is_company_borne(row):
+	"""PPh ditanggung perusahaan: vendor dibayar penuh, PPh jadi beban (akun beban PPh di Settings)."""
+	return bool(row.get("tax_withheld")) and row.get("tax_borne_by") == "Perusahaan"
 
 
 class RequesttoPay(Document):
@@ -49,11 +56,17 @@ class RequesttoPay(Document):
 			if cc.is_group:
 				frappe.throw(_("Unit bisnis {0} adalah grup; pilih cost center turunannya.").format(self.business_unit))
 		if self.payment_purpose:
-			p = frappe.db.get_value("Request to Pay Purpose", self.payment_purpose, ["disabled", "is_other"], as_dict=True) or {}
+			p = (
+				frappe.db.get_value(
+					"Request to Pay Purpose", self.payment_purpose, ["disabled", "is_other", "requires_tax"], as_dict=True
+				)
+				or {}
+			)
 			if p.get("disabled"):
 				frappe.throw(_("Tujuan pembayaran {0} sudah nonaktif.").format(self.payment_purpose))
 			# Dicek di sini (bukan mandatory_depends_on saja): flag fetch_from baru terisi setelah cek wajib-isi.
 			self.purpose_requires_detail = 1 if p.get("is_other") else 0
+			self.purpose_requires_tax = 1 if p.get("requires_tax") else 0
 			if self.purpose_requires_detail and not (self.purpose_detail or "").strip():
 				frappe.throw(_("Sebutkan tujuan pembayarannya (tujuan {0}).").format(self.payment_purpose))
 
@@ -64,6 +77,10 @@ class RequesttoPay(Document):
 		for row in self.invoices:
 			if flt(row.amount) <= 0:
 				frappe.throw(_("Baris {0}: nominal invoice harus lebih dari 0.").format(row.idx))
+			if self.purpose_requires_tax and not row.tax_withheld:
+				frappe.throw(
+					_("Baris {0}: tujuan {1} wajib PPh / WHT — isi data pajaknya.").format(row.idx, self.payment_purpose)
+				)
 			if row.tax_withheld:
 				if not (0 < flt(row.tax_rate) < 100):
 					frappe.throw(_("Baris {0}: tarif pajak harus antara 0 dan 100%.").format(row.idx))
@@ -71,8 +88,13 @@ class RequesttoPay(Document):
 					frappe.throw(_("Baris {0}: isi Tax ID vendor (NPWP / NIK / Thai Tax ID).").format(row.idx))
 				if leaving_draft and not row.tax_type:
 					frappe.throw(_("Baris {0}: pilih jenis pajak (PPh 23 / PPh 21 / PPh 4(2)).").format(row.idx))
+				if row.tax_borne_by not in TAX_BORNE:
+					row.tax_borne_by = "Vendor"
+				if self.purpose_requires_tax and not (row.service_type or "").strip():
+					frappe.throw(_("Baris {0}: isi jenis jasa.").format(row.idx))
 			else:
 				row.tax_type = None
+				row.tax_borne_by = "Vendor"
 			# File invoice boleh menyusul saat Draft, tapi wajib sebelum diajukan.
 			if leaving_draft and not row.invoice_file:
 				frappe.throw(_("Baris {0}: unggah file invoice sebelum diajukan.").format(row.idx))
@@ -80,19 +102,25 @@ class RequesttoPay(Document):
 			frappe.throw(_("Tanggal pembayaran tidak boleh sebelum tanggal pengajuan."))
 
 	def calculate_totals(self):
-		"""Pajak di form ini = potongan (PPh / WHT): total dibayar = nominal × (1 − tarif%).
-		Contoh data Jotform: 918.750 × 97,5% = 895.781,25."""
+		"""PPh / WHT per baris = nominal × tarif%.
+		- Ditanggung Vendor  : dipotong → dibayar = nominal − PPh (1 jt, 2% → 980 rb).
+		  Contoh data Jotform: 918.750 × 97,5% = 895.781,25.
+		- Ditanggung Perusahaan: tidak dipotong → dibayar = nominal; PPh masuk total_tax_borne (beban perusahaan).
+		"""
 		precision = self.precision("total_payment") or 2
-		total = tax = 0.0
+		total = tax = borne = 0.0
 		for row in self.invoices:
 			row.tax_amount = flt(flt(row.amount) * flt(row.tax_rate) / 100, precision) if row.tax_withheld else 0
 			if not row.tax_withheld:
 				row.tax_rate = 0
-			row.net_amount = flt(flt(row.amount) - row.tax_amount, precision)
+			deducted = row.tax_amount if not is_company_borne(row) else 0
+			row.net_amount = flt(flt(row.amount) - deducted, precision)
 			total += flt(row.amount)
-			tax += row.tax_amount
+			tax += deducted
+			borne += row.tax_amount - deducted
 		self.total_amount = flt(total, precision)
 		self.total_tax = flt(tax, precision)
+		self.total_tax_borne = flt(borne, precision)
 		self.total_payment = flt(total - tax, precision)
 
 	# ── notifikasi per perubahan status (lihat notify.py) ──

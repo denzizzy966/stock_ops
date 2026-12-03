@@ -51,16 +51,17 @@ _TRANSITIONS = [
 	("Rejected", "Reopen", "Draft", "RTP Requester", "", 1),
 ]
 
-# Kategori dari form Jotform. "Others / Lainnya" wajib diberi keterangan.
+# Kategori dari form Jotform: (nama, wajib keterangan, wajib PPh/WHT).
+# "Others / Lainnya" wajib diberi keterangan; "Pembayaran Jasa" selalu kena PPh / WHT.
 _PURPOSES = [
-	("Payment For Services / Pembayaran Jasa", 0),
-	("Purchase Of Goods / Pembelian Barang", 0),
-	("Tax / Pajak", 0),
-	("Electricity / Listrik", 0),
-	("Utilities / Utilitas", 0),
-	("Food and Beverage / Makanan atau Minuman", 0),
-	("Fuel / Bahan Bakar", 0),
-	("Others / Lainnya", 1),
+	("Payment For Services / Pembayaran Jasa", 0, 1),
+	("Purchase Of Goods / Pembelian Barang", 0, 0),
+	("Tax / Pajak", 0, 0),
+	("Electricity / Listrik", 0, 0),
+	("Utilities / Utilitas", 0, 0),
+	("Food and Beverage / Makanan atau Minuman", 0, 0),
+	("Fuel / Bahan Bakar", 0, 0),
+	("Others / Lainnya", 1, 0),
 ]
 
 
@@ -71,10 +72,10 @@ def setup_request_to_pay():
 		if not frappe.db.exists("Role", role):
 			frappe.get_doc({"doctype": "Role", "role_name": role, "desk_access": desk}).insert(ignore_permissions=True)
 	_setup_workflow()
-	for name, is_other in _PURPOSES:
+	for name, is_other, requires_tax in _PURPOSES:
 		if not frappe.db.exists("Request to Pay Purpose", name):
 			frappe.get_doc(
-				{"doctype": "Request to Pay Purpose", "purpose_name": name, "is_other": is_other}
+				{"doctype": "Request to Pay Purpose", "purpose_name": name, "is_other": is_other, "requires_tax": requires_tax}
 			).insert(ignore_permissions=True)
 	_grant_masters()
 	_init_setting_defaults()
