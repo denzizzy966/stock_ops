@@ -48,3 +48,18 @@ export function invoiceCalc(inv) {
 }
 
 export const MAX_FILE_MB = 10
+
+// Jenis pajak dipotong → akun utang pajak saat Finance membuat Purchase Invoice. Tarif awal hanya saran.
+export const TAX_TYPES = ['PPh 23', 'PPh 21', 'PPh 4(2)']
+export const DEFAULT_RATE = { 'PPh 23': 2, 'PPh 21': 2.5, 'PPh 4(2)': 10 }
+export function setTaxType(inv, v) {
+  inv.tax_type = v || ''
+  if (v && !(Number(inv.tax_rate) > 0)) inv.tax_rate = DEFAULT_RATE[v]
+}
+// Data pajak baris ini sudah cukup untuk diajukan? (requireService: tujuan Wajib Pajak)
+export function taxComplete(inv, requireService) {
+  if (!inv.tax_withheld) return true
+  const rate = Number(inv.tax_rate)
+  return !!inv.tax_type && !!String(inv.tax_id || '').trim() && rate > 0 && rate < 100 &&
+    (!requireService || !!String(inv.service_type || '').trim())
+}

@@ -47,6 +47,7 @@
   "show_employee_advance",
   "rtp_section",
   "show_request_to_pay",
+  "rtp_tax_dialog",
   "rtp_fat_companies",
   "rtp_hod_skip_urgent",
   "rtp_hod_departments",
@@ -307,6 +308,14 @@
    "description": "Menu pengajuan pembayaran vendor. Tetap hanya tampil untuk user yang punya role RTP (Requester, Tax Reviewer, FAT/HOD/Global Approver, Payment Processor, Finance)."
   },
   {
+   "fieldname": "rtp_tax_dialog",
+   "fieldtype": "Check",
+   "label": "Dialog Data Pajak Otomatis",
+   "default": "1",
+   "depends_on": "eval:doc.show_request_to_pay",
+   "description": "Saat pengaju memilih tujuan yang <b>Wajib Pajak (PPh / WHT)</b>, dialog data pajak (jenis jasa, NPWP/KTP + pindai, tarif, ditanggung Vendor/perusahaan) langsung terbuka. Tujuan mana yang wajib pajak diatur di <a href=\"/app/request-to-pay-purpose\">Request to Pay Purpose</a> (kolom Wajib Pajak)."
+  },
+  {
    "fieldname": "rtp_fat_companies",
    "fieldtype": "Table",
    "label": "Company Wajib Persetujuan FAT",
@@ -362,7 +371,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-13 11:00:00.000000",
+ "modified": "2026-12-03 15:00:00",
  "modified_by": "Administrator",
  "module": "Stock Ops",
  "name": "Stock Ops Settings",

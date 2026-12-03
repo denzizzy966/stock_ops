@@ -94,6 +94,7 @@ def setup_request_to_pay():
 _SETTING_DEFAULTS = {
 	"show_request_to_pay": 1,
 	"rtp_hod_skip_urgent": 1,
+	"rtp_tax_dialog": 1,
 	# Menu HR (Klaim Biaya / Kasbon) — hanya tampil bila HRMS terpasang & user terhubung ke Employee.
 	"show_expense_claim": 1,
 	"show_employee_advance": 1,

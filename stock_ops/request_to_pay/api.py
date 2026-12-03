@@ -169,6 +169,12 @@ def rtp_caps():
 	}
 
 
+def _tax_dialog_on():
+	"""Setelan "Dialog Data Pajak Otomatis"; belum pernah disimpan (None) = aktif."""
+	v = frappe.db.get_single_value("Stock Ops Settings", "rtp_tax_dialog")
+	return 1 if v is None else cint(v)
+
+
 @frappe.whitelist()
 def get_rtp_setup(company=None):
 	"""Pilihan form: company dalam lingkup, departemen & unit bisnis per company, tujuan pembayaran,
@@ -225,6 +231,8 @@ def get_rtp_setup(company=None):
 			"Supplier", filters={"disabled": 0}, fields=["name", "supplier_name", "tax_id"], order_by="supplier_name", limit=2000
 		),
 		"defaults": defaults,
+		# Dialog "Data Pajak" terbuka otomatis saat memilih tujuan Wajib Pajak (Stock Ops Settings).
+		"tax_dialog": _tax_dialog_on(),
 		"caps": rtp_caps(),
 	}
 
